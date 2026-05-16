@@ -10,7 +10,7 @@ fn main() {
     let pkg_version = env!("CARGO_PKG_VERSION");
     let base_version = parse_semver(pkg_version).unwrap_or((0, 0, 0));
     let build_semver = resolve_build_semver(base_version).unwrap_or_else(|err| {
-        eprintln!("cargo:warning=failed to resolve auto build semver: {err}");
+        eprintln!("cargo:warning=failed to resolve build semver: {err}");
         pkg_version.to_string()
     });
     let (major, minor, patch) = parse_semver(&build_semver).unwrap_or(base_version);
@@ -132,6 +132,7 @@ fn main() {
     println!("cargo:rerun-if-changed=Cargo.toml");
     println!("cargo:rerun-if-env-changed=JCODE_RELEASE_BUILD");
     println!("cargo:rerun-if-env-changed=JCODE_BUILD_SEMVER");
+    println!("cargo:rerun-if-env-changed=JCODE_AUTO_BUILD_PATCH");
     println!("cargo:rerun-if-env-changed=JCODE_WATCH_GIT_INDEX");
 }
 
@@ -165,6 +166,13 @@ fn truthy_env(name: &str) -> bool {
 fn resolve_build_semver(base_version: (u32, u32, u32)) -> Result<String, String> {
     if let Some(explicit) = explicit_build_semver_override() {
         return Ok(explicit);
+    }
+
+    if !truthy_env("JCODE_AUTO_BUILD_PATCH") {
+        return Ok(format!(
+            "{}.{}.{}",
+            base_version.0, base_version.1, base_version.2
+        ));
     }
 
     let next_patch = next_build_patch(base_version)?;
