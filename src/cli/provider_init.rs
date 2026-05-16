@@ -105,6 +105,8 @@ pub enum ProviderChoice {
         alias = "alibaba-coding"
     )]
     AlibabaCodingPlan,
+    #[value(alias = "xiaomi-mimo", alias = "xiaomimimo", alias = "mimo-ai")]
+    Mimo,
     #[value(alias = "compat", alias = "custom")]
     OpenaiCompatible,
     Cursor,
@@ -157,6 +159,7 @@ impl ProviderChoice {
             Self::Chutes => "chutes",
             Self::Cerebras => "cerebras",
             Self::AlibabaCodingPlan => "alibaba-coding-plan",
+            Self::Mimo => "mimo",
             Self::OpenaiCompatible => "openai-compatible",
             Self::Cursor => "cursor",
             Self::Copilot => "copilot",
@@ -321,6 +324,10 @@ const PROVIDER_CHOICE_LOGIN_PROVIDERS: &[(ProviderChoice, LoginProviderDescripto
     (
         ProviderChoice::AlibabaCodingPlan,
         crate::provider_catalog::ALIBABA_CODING_PLAN_LOGIN_PROVIDER,
+    ),
+    (
+        ProviderChoice::Mimo,
+        crate::provider_catalog::MIMO_LOGIN_PROVIDER,
     ),
     (
         ProviderChoice::OpenaiCompatible,
@@ -1356,6 +1363,7 @@ async fn init_provider_with_options(
         | ProviderChoice::Chutes
         | ProviderChoice::Cerebras
         | ProviderChoice::AlibabaCodingPlan
+        | ProviderChoice::Mimo
         | ProviderChoice::OpenaiCompatible => {
             disable_subscription_runtime_mode();
             let profile = profile_for_choice(choice)

@@ -101,10 +101,6 @@ fn autodetected_openai_compatible_profile()
     }
 
     let compat = resolve_openai_compatible_profile(OPENAI_COMPAT_PROFILE);
-    if load_api_key_from_env_or_config(&compat.api_key_env, &compat.env_file).is_some() {
-        return Some(compat);
-    }
-
     let mut matches = openai_compatible_profiles()
         .iter()
         .filter(|profile| profile.id != OPENAI_COMPAT_PROFILE.id)
@@ -117,6 +113,19 @@ fn autodetected_openai_compatible_profile()
             }
         })
         .collect::<Vec<_>>();
+
+    if let Some(mapped_profile_id) = openai_compatible_profile_id_for_api_base(&compat.api_base)
+        && mapped_profile_id != OPENAI_COMPAT_PROFILE.id
+        && let Some(index) = matches
+            .iter()
+            .position(|profile| profile.id == mapped_profile_id)
+    {
+        return Some(matches.swap_remove(index));
+    }
+
+    if load_api_key_from_env_or_config(&compat.api_key_env, &compat.env_file).is_some() {
+        return Some(compat);
+    }
 
     if matches.len() == 1 {
         matches.pop()

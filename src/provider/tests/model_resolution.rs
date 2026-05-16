@@ -145,8 +145,7 @@ fn test_cerebras_model_routes_are_profile_scoped_and_unique() {
             let qwen_routes = routes
                 .iter()
                 .filter(|route| {
-                    route.provider == "Cerebras"
-                        && route.model == "qwen-3-235b-a22b-instruct-2507"
+                    route.provider == "Cerebras" && route.model == "qwen-3-235b-a22b-instruct-2507"
                 })
                 .collect::<Vec<_>>();
             assert_eq!(
@@ -162,6 +161,32 @@ fn test_cerebras_model_routes_are_profile_scoped_and_unique() {
                 }),
                 "generic Cerebras OpenAI-compatible route should be collapsed into the profile-scoped route: {routes:?}"
             );
+        })
+    });
+}
+
+#[test]
+fn test_named_mimo_profile_suppresses_ambiguous_generic_compat_route() {
+    with_clean_provider_test_env(|| {
+        with_env_var("MIMO_API_KEY", "test-mimo-key", || {
+            with_env_var(
+                "JCODE_OPENAI_COMPAT_API_BASE",
+                "https://api.xiaomimimo.com/v1",
+                || {
+                    with_env_var("OPENAI_COMPAT_API_KEY", "test-generic-key", || {
+                        let provider = MultiProvider::new();
+                        let routes = provider.model_routes();
+                        assert!(routes.iter().any(|route| {
+                            route.model == "mimo-v2.5-pro"
+                                && route.provider == "Xiaomi MiMo"
+                                && route.api_method == "openai-compatible:mimo"
+                        }));
+                        assert!(!routes.iter().any(|route| {
+                            route.model == "mimo-v2.5-pro" && route.provider == "OpenAI-compatible"
+                        }));
+                    })
+                },
+            )
         })
     });
 }

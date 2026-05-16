@@ -58,7 +58,7 @@ workspace_right = "alt+l"
 
 # /resume picker behavior. Options: "new-terminal" or "current-terminal".
 # Ctrl+Enter performs the alternate action.
-session_picker_enter = "new-terminal"
+session_picker_enter = "current-terminal"
 
 [dictation]
 # External speech-to-text command.
@@ -160,6 +160,15 @@ fallback_engines = ["bing"]
 # Bing market/region, for example "en-US" or "zh-CN".
 bing_market = "en-US"
 
+[agents]
+# Additional AGENTS.md-compatible instruction files appended after project/global AGENTS.md.
+agents_md_paths = []
+# Optional inline instruction block appended after AGENTS.md files.
+# inline_instructions = """
+# Keep answers short.
+# """
+include_session_identity = true
+
 [provider]
 # Default model (optional, uses provider default if not set)
 # Set via /model picker with Ctrl+D to save as default
@@ -167,6 +176,8 @@ bing_market = "en-US"
 # Default provider (optional: claude|openai|copilot|openrouter)
 # When set, this provider is preferred on startup if available
 # default_provider = "copilot"
+# Providers excluded from auto-selection, failover, and model routing
+# disabled_providers = ["copilot"]
 # OpenAI reasoning effort (none|low|medium|high|xhigh)
 openai_reasoning_effort = "low"
 # OpenAI transport mode (auto|websocket|https)

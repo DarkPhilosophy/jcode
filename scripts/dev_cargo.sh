@@ -8,6 +8,31 @@ cd "$repo_root"
 source "$repo_root/scripts/remote_config.sh"
 jcode_load_remote_config
 
+should_use_container_cargo() {
+  [[ -n "${JCODE_IN_CONTAINER_CARGO:-}" ]] && return 1
+  [[ "${JCODE_REMOTE_CARGO:-0}" == "1" ]] && return 1
+
+  case "${JCODE_CONTAINER_CARGO:-auto}" in
+    1|true|yes|on|force)
+      return 0
+      ;;
+    0|false|no|off|never)
+      return 1
+      ;;
+    auto|"")
+      ! command -v cargo >/dev/null 2>&1
+      ;;
+    *)
+      printf 'error: unsupported JCODE_CONTAINER_CARGO=%s (expected auto|on|off)\n' "${JCODE_CONTAINER_CARGO}" >&2
+      exit 1
+      ;;
+  esac
+}
+
+if should_use_container_cargo; then
+  exec "$repo_root/scripts/container_cargo.sh" "$@"
+fi
+
 log() {
   printf 'dev_cargo: %s\n' "$*" >&2
 }

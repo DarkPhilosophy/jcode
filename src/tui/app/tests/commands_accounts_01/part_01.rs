@@ -49,7 +49,9 @@ fn session_picker_resume_action_keeps_overlay_open() {
 }
 
 #[test]
-fn session_picker_ctrl_enter_queues_current_terminal_resume_and_closes_overlay() {
+fn session_picker_enter_queues_current_terminal_resume_and_closes_overlay() {
+    let _guard = crate::storage::lock_test_env();
+    crate::tui::workspace_client::reset_for_tests();
     let mut app = create_test_app();
     app.session_picker_mode = SessionPickerMode::Resume;
     app.session_picker_overlay = Some(RefCell::new(
@@ -91,14 +93,116 @@ fn session_picker_ctrl_enter_queues_current_terminal_resume_and_closes_overlay()
 
     app.handle_session_picker_key(
         crossterm::event::KeyCode::Enter,
-        crossterm::event::KeyModifiers::CONTROL,
+        crossterm::event::KeyModifiers::empty(),
     )
-    .expect("session picker ctrl-enter should succeed");
+    .expect("session picker enter should succeed");
 
     assert!(app.session_picker_overlay.is_none());
     assert_eq!(
         crate::tui::workspace_client::take_pending_resume_session().as_deref(),
         Some("session_here_123")
+    );
+}
+
+#[test]
+fn session_picker_enter_uses_highlighted_session_for_current_terminal() {
+    let _guard = crate::storage::lock_test_env();
+    crate::tui::workspace_client::reset_for_tests();
+    let mut app = create_test_app();
+    app.session_picker_mode = SessionPickerMode::Resume;
+    app.session_picker_overlay = Some(RefCell::new(
+        crate::tui::session_picker::SessionPicker::new(vec![
+            crate::tui::session_picker::SessionInfo {
+                id: "session_first_123".to_string(),
+                parent_id: None,
+                short_name: "first".to_string(),
+                icon: "1".to_string(),
+                title: "First".to_string(),
+                message_count: 1,
+                user_message_count: 1,
+                assistant_message_count: 0,
+                created_at: chrono::Utc::now(),
+                last_message_time: chrono::Utc::now(),
+                last_active_at: None,
+                working_dir: None,
+                model: None,
+                provider_key: None,
+                is_canary: false,
+                is_debug: false,
+                saved: false,
+                save_label: None,
+                status: crate::session::SessionStatus::Closed,
+                needs_catchup: false,
+                estimated_tokens: 0,
+                messages_preview: Vec::new(),
+                search_index: "first".to_string(),
+                server_name: None,
+                server_icon: None,
+                source: crate::tui::session_picker::SessionSource::Jcode,
+                resume_target: crate::tui::session_picker::ResumeTarget::JcodeSession {
+                    session_id: "session_first_123".to_string(),
+                },
+                external_path: None,
+            },
+            crate::tui::session_picker::SessionInfo {
+                id: "session_second_123".to_string(),
+                parent_id: None,
+                short_name: "second".to_string(),
+                icon: "2".to_string(),
+                title: "Second".to_string(),
+                message_count: 1,
+                user_message_count: 1,
+                assistant_message_count: 0,
+                created_at: chrono::Utc::now(),
+                last_message_time: chrono::Utc::now(),
+                last_active_at: None,
+                working_dir: None,
+                model: None,
+                provider_key: None,
+                is_canary: false,
+                is_debug: false,
+                saved: false,
+                save_label: None,
+                status: crate::session::SessionStatus::Closed,
+                needs_catchup: false,
+                estimated_tokens: 0,
+                messages_preview: Vec::new(),
+                search_index: "second".to_string(),
+                server_name: None,
+                server_icon: None,
+                source: crate::tui::session_picker::SessionSource::Jcode,
+                resume_target: crate::tui::session_picker::ResumeTarget::JcodeSession {
+                    session_id: "session_second_123".to_string(),
+                },
+                external_path: None,
+            },
+        ]),
+    ));
+
+    app.handle_session_picker_key(
+        crossterm::event::KeyCode::Char(' '),
+        crossterm::event::KeyModifiers::empty(),
+    )
+    .expect("select first");
+    app.handle_session_picker_key(
+        crossterm::event::KeyCode::Down,
+        crossterm::event::KeyModifiers::empty(),
+    )
+    .expect("move to second");
+    app.handle_session_picker_key(
+        crossterm::event::KeyCode::Char(' '),
+        crossterm::event::KeyModifiers::empty(),
+    )
+    .expect("select second");
+    app.handle_session_picker_key(
+        crossterm::event::KeyCode::Enter,
+        crossterm::event::KeyModifiers::empty(),
+    )
+    .expect("resume current terminal");
+
+    assert_eq!(
+        crate::tui::workspace_client::take_pending_resume_session().as_deref(),
+        Some("session_first_123")
     );
 }
 

@@ -672,6 +672,39 @@ mod debug_execution_tests {
     }
 
     #[tokio::test]
+    async fn resolve_debug_session_accepts_session_uuid_when_persisted() {
+        let _guard = crate::storage::lock_test_env();
+        let temp = tempfile::tempdir().expect("tempdir");
+        crate::env::set_var("JCODE_HOME", temp.path());
+
+        let agent = test_agent().await;
+        let session_id = {
+            let agent = agent.lock().await;
+            agent.session_id().to_string()
+        };
+        let session_uuid = "12345678-1234-4000-8000-debugdebug01";
+        let mut persisted = crate::session::Session::create_with_id(session_id.clone(), None, None);
+        persisted.session_uuid = Some(session_uuid.to_string());
+        persisted.save().expect("save session");
+
+        let sessions = Arc::new(RwLock::new(HashMap::from([(
+            session_id.clone(),
+            agent.clone(),
+        )])));
+        let current = Arc::new(RwLock::new(String::new()));
+
+        let (resolved_id, resolved_agent) =
+            resolve_debug_session(&sessions, &current, Some(session_uuid.to_string()))
+                .await
+                .expect("resolve requested session uuid");
+
+        assert_eq!(resolved_id, session_id);
+        assert!(Arc::ptr_eq(&resolved_agent, &agent));
+
+        crate::env::remove_var("JCODE_HOME");
+    }
+
+    #[tokio::test]
     async fn resolve_debug_session_falls_back_to_current_session() {
         let agent = test_agent().await;
         let session_id = {

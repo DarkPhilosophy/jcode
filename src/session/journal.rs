@@ -8,6 +8,8 @@ use super::{
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub(super) struct SessionJournalMeta {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) session_uuid: Option<String>,
     pub(super) parent_id: Option<String>,
     pub(super) title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -74,7 +76,8 @@ pub(super) fn metadata_requires_snapshot(
     prev: &SessionJournalMeta,
     current: &SessionJournalMeta,
 ) -> bool {
-    prev.parent_id != current.parent_id
+    prev.session_uuid != current.session_uuid
+        || prev.parent_id != current.parent_id
         || prev.title != current.title
         || prev.custom_title != current.custom_title
         || prev.provider_key != current.provider_key

@@ -140,10 +140,11 @@ async fn resolve_assignment_target_session(
     let members = swarm_members.read().await;
 
     if let Some(target) = requested_target {
+        let target = crate::session::resolve_session_reference_lossy(target);
         if target == req_session_id {
             return Err("Coordinator cannot assign a swarm task to itself.".to_string());
         }
-        let Some(member) = members.get(target) else {
+        let Some(member) = members.get(&target) else {
             return Err(format!("Unknown session '{target}'"));
         };
         if member.swarm_id.as_deref() != Some(swarm_id) {
@@ -152,7 +153,7 @@ async fn resolve_assignment_target_session(
                 target, swarm_id
             ));
         }
-        return Ok(target.to_string());
+        return Ok(target);
     }
 
     let assignment_counts = {
@@ -849,7 +850,7 @@ pub(super) async fn handle_comm_assign_task(
 ) {
     let requested_target_session = target_session.and_then(|target| {
         let trimmed = target.trim();
-        (!trimmed.is_empty()).then(|| trimmed.to_string())
+        (!trimmed.is_empty()).then(|| crate::session::resolve_session_reference_lossy(trimmed))
     });
     let requested_task_id = task_id.and_then(|task_id| {
         let trimmed = task_id.trim();
@@ -1173,6 +1174,11 @@ pub(super) async fn handle_comm_assign_next(
     mcp_pool: &Arc<crate::mcp::SharedMcpPool>,
     swarm_mutation_runtime: &SwarmMutationRuntime,
 ) {
+    let target_session = target_session
+        .as_deref()
+        .map(str::trim)
+        .filter(|target| !target.is_empty())
+        .map(crate::session::resolve_session_reference_lossy);
     if target_session.is_none() {
         let swarm_id = match require_coordinator_swarm(
             id,
@@ -1346,6 +1352,11 @@ pub(super) async fn handle_comm_task_control(
     swarm_event_tx: &broadcast::Sender<SwarmEvent>,
     swarm_mutation_runtime: &SwarmMutationRuntime,
 ) {
+    let target_session = target_session
+        .as_deref()
+        .map(str::trim)
+        .filter(|target| !target.is_empty())
+        .map(crate::session::resolve_session_reference_lossy);
     let Some(action) = TaskControlAction::parse(&action) else {
         let _ = client_event_tx.send(ServerEvent::Error {
             id,

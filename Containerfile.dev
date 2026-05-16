@@ -1,0 +1,17 @@
+FROM docker.io/library/rust:1.91-bookworm
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        bash \
+        ca-certificates \
+        clang \
+        git \
+        lld \
+        mold \
+        pkg-config \
+        sccache \
+        libssl-dev \
+    && rustup component add rustfmt clippy \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /work

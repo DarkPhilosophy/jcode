@@ -1,4 +1,7 @@
-use super::{handle_comm_assign_next, handle_comm_assign_task, handle_comm_task_control};
+use super::{
+    handle_comm_assign_next, handle_comm_assign_task, handle_comm_task_control,
+    resolve_assignment_target_session,
+};
 use crate::agent::Agent;
 use crate::message::{Message, StreamEvent, ToolDefinition};
 use crate::plan::PlanItem;
@@ -94,6 +97,38 @@ fn swarm_event(session_id: &str, swarm_id: &str, event: SwarmEventType) -> Swarm
         timestamp: Instant::now(),
         absolute_time: SystemTime::now(),
     }
+}
+
+#[tokio::test]
+async fn assignment_target_accepts_session_uuid_when_persisted() {
+    let _guard = crate::storage::lock_test_env();
+    let temp = tempfile::tempdir().expect("tempdir");
+    crate::env::set_var("JCODE_HOME", temp.path());
+
+    let session_id = "session_assignuuid_1770000000000";
+    let session_uuid = "12345678-1234-4000-8000-assignuuid01";
+    let mut session = crate::session::Session::create_with_id(session_id.to_string(), None, None);
+    session.session_uuid = Some(session_uuid.to_string());
+    session.save().expect("save session");
+
+    let swarm_members = Arc::new(RwLock::new(HashMap::from([(
+        session_id.to_string(),
+        member(session_id, "swarm-1", "ready"),
+    )])));
+    let swarm_plans = Arc::new(RwLock::new(HashMap::new()));
+
+    let resolved = resolve_assignment_target_session(
+        "session_coordinator",
+        "swarm-1",
+        Some(session_uuid),
+        &swarm_members,
+        &swarm_plans,
+    )
+    .await
+    .expect("resolve target uuid");
+
+    assert_eq!(resolved, session_id);
+    crate::env::remove_var("JCODE_HOME");
 }
 
 #[derive(Default)]

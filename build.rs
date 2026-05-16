@@ -1,4 +1,5 @@
 use std::fs;
+use std::hash::{Hash, Hasher};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -125,10 +126,13 @@ fn main() {
 
     // Re-run if git HEAD changes
     println!("cargo:rerun-if-changed=.git/HEAD");
-    println!("cargo:rerun-if-changed=.git/index");
+    if truthy_env("JCODE_WATCH_GIT_INDEX") {
+        println!("cargo:rerun-if-changed=.git/index");
+    }
     println!("cargo:rerun-if-changed=Cargo.toml");
     println!("cargo:rerun-if-env-changed=JCODE_RELEASE_BUILD");
     println!("cargo:rerun-if-env-changed=JCODE_BUILD_SEMVER");
+    println!("cargo:rerun-if-env-changed=JCODE_WATCH_GIT_INDEX");
 }
 
 fn parse_semver(value: &str) -> Option<(u32, u32, u32)> {
@@ -145,6 +149,17 @@ fn explicit_build_semver_override() -> Option<String> {
         .ok()
         .map(|value| value.trim().trim_start_matches('v').to_string())
         .filter(|value| parse_semver(value).is_some())
+}
+
+fn truthy_env(name: &str) -> bool {
+    std::env::var(name)
+        .map(|value| {
+            matches!(
+                value.trim(),
+                "1" | "true" | "TRUE" | "yes" | "YES" | "on" | "ON"
+            )
+        })
+        .unwrap_or(false)
 }
 
 fn resolve_build_semver(base_version: (u32, u32, u32)) -> Result<String, String> {
@@ -171,13 +186,46 @@ fn next_build_patch(base_version: (u32, u32, u32)) -> Result<u32, String> {
     let mut counters = load_patch_counters(&counter_file)
         .map_err(|err| format!("read counter file {}: {err}", counter_file.display()))?;
 
-    let key = format!("{}.{}", base_version.0, base_version.1);
-    let previous = counters.get(&key).copied().unwrap_or(base_version.2);
+    let base_key = format!("{}.{}", base_version.0, base_version.1);
+    let source_key = format!("{}:{}", base_key, build_source_signature());
+    if let Some(existing) = counters.get(&source_key).copied() {
+        return Ok(existing.max(base_version.2));
+    }
+
+    let previous = counters
+        .iter()
+        .filter(|(key, _)| *key == &base_key || key.starts_with(&format!("{base_key}:")))
+        .map(|(_, value)| *value)
+        .max()
+        .unwrap_or(base_version.2);
     let next = previous.max(base_version.2).saturating_add(1);
-    counters.insert(key, next);
+    counters.insert(base_key, next);
+    counters.insert(source_key, next);
     save_patch_counters(&counter_file, &counters)
         .map_err(|err| format!("write counter file {}: {err}", counter_file.display()))?;
     Ok(next)
+}
+
+fn build_source_signature() -> String {
+    let head = git_output(["rev-parse", "--short", "HEAD"]).unwrap_or_else(|| "unknown".into());
+    let status = git_output(["status", "--porcelain"]).unwrap_or_default();
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    head.hash(&mut hasher);
+    status.hash(&mut hasher);
+    format!("{}-{:016x}", sanitize_counter_key(&head), hasher.finish())
+}
+
+fn sanitize_counter_key(value: &str) -> String {
+    value
+        .chars()
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_') {
+                ch
+            } else {
+                '_'
+            }
+        })
+        .collect()
 }
 
 fn build_counter_file() -> PathBuf {

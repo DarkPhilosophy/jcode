@@ -442,9 +442,10 @@ impl RemoteConnection {
 
     /// Resume a specific session by ID
     pub async fn resume_session(&mut self, session_id: &str) -> Result<()> {
+        let session_id = crate::session::resolve_session_reference_lossy(session_id);
         let request = Request::ResumeSession {
             id: self.next_request_id,
-            session_id: session_id.to_string(),
+            session_id,
             client_instance_id: self.client_instance_id.clone(),
             client_has_local_history: false,
             allow_session_takeover: false,

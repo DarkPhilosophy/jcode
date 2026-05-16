@@ -165,6 +165,12 @@ pub(super) fn build_auth_status_line(auth: &AuthStatus, max_width: usize) -> Lin
         ),
     ]
     .into_iter()
+    .filter(|(label, _)| {
+        !label.starts_with("copilot")
+            || !crate::provider_catalog::login_provider_disabled(
+                crate::provider_catalog::COPILOT_LOGIN_PROVIDER,
+            )
+    })
     .filter(|(_, state)| *state != AuthState::NotConfigured)
     .collect();
 
@@ -184,6 +190,12 @@ pub(super) fn build_auth_status_line(auth: &AuthStatus, max_width: usize) -> Lin
         ),
     ]
     .into_iter()
+    .filter(|(label, _)| {
+        !label.starts_with("cp")
+            || !crate::provider_catalog::login_provider_disabled(
+                crate::provider_catalog::COPILOT_LOGIN_PROVIDER,
+            )
+    })
     .filter(|(_, state)| *state != AuthState::NotConfigured)
     .collect();
 
@@ -357,6 +369,21 @@ fn configured_auth_count(auth: &AuthStatus) -> usize {
     .count()
 }
 
+fn client_identity_label(session_name: &str, session_uuid: Option<String>, width: usize) -> String {
+    let alias = capitalize(session_name);
+    let Some(uuid) = session_uuid.filter(|uuid| !uuid.trim().is_empty()) else {
+        return alias;
+    };
+
+    let full = format!("{alias} ~ {uuid}");
+    if full.chars().count() <= width {
+        return full;
+    }
+
+    let short_uuid = uuid.chars().take(8).collect::<String>();
+    format!("{alias} ~ {short_uuid}")
+}
+
 pub(super) fn build_persistent_header(app: &dyn TuiState, width: u16) -> Vec<Line<'static>> {
     let model = app.provider_model();
     let session_name = app.session_display_name().unwrap_or_default();
@@ -419,7 +446,10 @@ pub(super) fn build_persistent_header(app: &dyn TuiState, width: u16) -> Vec<Lin
     }
 
     if !session_name.is_empty() {
-        let client_text = format!("client: {} {}", capitalize(&session_name), icon);
+        let label_width = w.saturating_sub("client:  ".chars().count() + icon.chars().count());
+        let client_label =
+            client_identity_label(&session_name, app.current_session_uuid(), label_width);
+        let client_text = format!("client: {} {}", client_label, icon);
         lines.push(
             Line::from(Span::styled(
                 client_text,
@@ -812,6 +842,28 @@ mod tests {
     fn version_display_candidates_compact_for_narrow_width() {
         let rendered = choose_header_candidate(8, version_display_candidates());
         assert_eq!(rendered, "v0.9");
+    }
+
+    #[test]
+    fn client_identity_label_includes_uuid_when_it_fits() {
+        let label = client_identity_label(
+            "raccoon",
+            Some("12345678-1234-4000-8000-123456789abc".to_string()),
+            80,
+        );
+
+        assert_eq!(label, "Raccoon ~ 12345678-1234-4000-8000-123456789abc");
+    }
+
+    #[test]
+    fn client_identity_label_truncates_uuid_for_narrow_headers() {
+        let label = client_identity_label(
+            "raccoon",
+            Some("12345678-1234-4000-8000-123456789abc".to_string()),
+            16,
+        );
+
+        assert_eq!(label, "Raccoon ~ 12345678");
     }
 
     #[test]

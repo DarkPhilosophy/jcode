@@ -199,10 +199,11 @@ impl Client {
     ) -> Result<u64> {
         let id = self.next_id;
         self.next_id += 1;
+        let session_id = crate::session::resolve_session_reference_lossy(session_id);
 
         let request = Request::ResumeSession {
             id,
-            session_id: session_id.to_string(),
+            session_id,
             client_instance_id: None,
             client_has_local_history,
             allow_session_takeover,

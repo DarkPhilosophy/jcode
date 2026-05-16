@@ -139,6 +139,20 @@ pub struct ResolvedOpenAiCompatibleProfile {
     pub requires_api_key: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OpenAiCompatibleAuthHeader {
+    AuthorizationBearer,
+    ApiKey(&'static str),
+}
+
+pub fn openai_compatible_profile_auth_header(profile_id: &str) -> OpenAiCompatibleAuthHeader {
+    match profile_id.trim().to_ascii_lowercase().as_str() {
+        // MiMo supports Bearer as well, but its own quickstart uses api-key.
+        "mimo" => OpenAiCompatibleAuthHeader::ApiKey("api-key"),
+        _ => OpenAiCompatibleAuthHeader::AuthorizationBearer,
+    }
+}
+
 pub const OPENCODE_PROFILE: OpenAiCompatibleProfile = OpenAiCompatibleProfile {
     id: "opencode",
     display_name: "OpenCode Zen",
@@ -473,6 +487,17 @@ pub const NVIDIA_NIM_PROFILE: OpenAiCompatibleProfile = OpenAiCompatibleProfile 
     requires_api_key: true,
 };
 
+pub const MIMO_PROFILE: OpenAiCompatibleProfile = OpenAiCompatibleProfile {
+    id: "mimo",
+    display_name: "Xiaomi MiMo",
+    api_base: "https://api.xiaomimimo.com/v1",
+    api_key_env: "MIMO_API_KEY",
+    env_file: "mimo.env",
+    setup_url: "https://platform.xiaomimimo.com/docs/en-US/quick-start/first-api-call",
+    default_model: Some("mimo-v2.5-pro"),
+    requires_api_key: true,
+};
+
 pub const OPENAI_COMPAT_PROFILE: OpenAiCompatibleProfile = OpenAiCompatibleProfile {
     id: "openai-compatible",
     display_name: "OpenAI-compatible",
@@ -484,7 +509,7 @@ pub const OPENAI_COMPAT_PROFILE: OpenAiCompatibleProfile = OpenAiCompatibleProfi
     requires_api_key: true,
 };
 
-const OPENAI_COMPAT_PROFILES: [OpenAiCompatibleProfile; 31] = [
+const OPENAI_COMPAT_PROFILES: [OpenAiCompatibleProfile; 32] = [
     OPENCODE_PROFILE,
     OPENCODE_GO_PROFILE,
     ZAI_PROFILE,
@@ -515,6 +540,7 @@ const OPENAI_COMPAT_PROFILES: [OpenAiCompatibleProfile; 31] = [
     NVIDIA_NIM_PROFILE,
     LMSTUDIO_PROFILE,
     OLLAMA_PROFILE,
+    MIMO_PROFILE,
     OPENAI_COMPAT_PROFILE,
 ];
 
@@ -1023,6 +1049,19 @@ pub const OLLAMA_LOGIN_PROVIDER: LoginProviderDescriptor = LoginProviderDescript
     order: LoginProviderSurfaceOrder::new(Some(35), Some(35), Some(35), Some(35), Some(35)),
 };
 
+pub const MIMO_LOGIN_PROVIDER: LoginProviderDescriptor = LoginProviderDescriptor {
+    id: "mimo",
+    display_name: "Xiaomi MiMo",
+    auth_kind: LoginProviderAuthKind::ApiKey,
+    auth_state_key: LoginProviderAuthStateKey::OpenRouterLike,
+    auth_status_method: "API key",
+    aliases: &["xiaomi-mimo", "xiaomimimo", "mimo-ai"],
+    menu_detail: "API key (api-key header), mimo-v2.5-pro",
+    recommended: false,
+    target: LoginProviderTarget::OpenAiCompatible(MIMO_PROFILE),
+    order: LoginProviderSurfaceOrder::new(Some(36), Some(36), Some(36), Some(36), Some(36)),
+};
+
 pub const OPENAI_COMPAT_LOGIN_PROVIDER: LoginProviderDescriptor = LoginProviderDescriptor {
     id: "openai-compatible",
     display_name: "OpenAI-compatible",
@@ -1101,7 +1140,7 @@ pub const GOOGLE_LOGIN_PROVIDER: LoginProviderDescriptor = LoginProviderDescript
     order: LoginProviderSurfaceOrder::new(Some(13), None, None, None, None),
 };
 
-const LOGIN_PROVIDERS: [LoginProviderDescriptor; 44] = [
+const LOGIN_PROVIDERS: [LoginProviderDescriptor; 45] = [
     AUTO_IMPORT_LOGIN_PROVIDER,
     CLAUDE_LOGIN_PROVIDER,
     OPENAI_LOGIN_PROVIDER,
@@ -1140,6 +1179,7 @@ const LOGIN_PROVIDERS: [LoginProviderDescriptor; 44] = [
     NVIDIA_NIM_LOGIN_PROVIDER,
     LMSTUDIO_LOGIN_PROVIDER,
     OLLAMA_LOGIN_PROVIDER,
+    MIMO_LOGIN_PROVIDER,
     OPENAI_COMPAT_LOGIN_PROVIDER,
     CURSOR_LOGIN_PROVIDER,
     COPILOT_LOGIN_PROVIDER,
@@ -1494,6 +1534,22 @@ mod tests {
         assert_eq!(
             resolve_login_provider("gmail").map(|provider| provider.id),
             Some("google")
+        );
+        assert_eq!(
+            resolve_login_provider("xiaomi-mimo").map(|provider| provider.id),
+            Some("mimo")
+        );
+    }
+
+    #[test]
+    fn matrix_profile_auth_headers_match_provider_contracts() {
+        assert_eq!(
+            openai_compatible_profile_auth_header("mimo"),
+            OpenAiCompatibleAuthHeader::ApiKey("api-key")
+        );
+        assert_eq!(
+            openai_compatible_profile_auth_header("deepseek"),
+            OpenAiCompatibleAuthHeader::AuthorizationBearer
         );
     }
 

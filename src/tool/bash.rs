@@ -32,7 +32,7 @@ const WINDOWS_SHELL_TOOL_DESCRIPTION: &str = "Run a shell command. For long-runn
 fn progress_ratio_regex() -> Result<&'static regex::Regex> {
     static REGEX: LazyLock<Result<regex::Regex, regex::Error>> = LazyLock::new(|| {
         regex::Regex::new(
-            r"(?i)\b(?P<current>\d{1,6})\s*/\s*(?P<total>\d{1,6})\b(?:\s*(?P<unit>tests?|steps?|files?|items?|cases?|tasks?|targets?|chunks?|batches?|examples?|crates?|modules?|packages?|workers?))?",
+            r"(?i)\b(?P<current>\d{1,6})\s*/\s*(?P<total>\d{1,6})\b\s*(?P<unit>tests?|steps?|files?|items?|cases?|tasks?|targets?|chunks?|batches?|examples?|crates?|modules?|packages?|workers?)\b",
         )
     });
     REGEX
@@ -245,6 +245,9 @@ fn progress_from_counts(
 fn parse_heuristic_progress(line: &str) -> Result<Option<BackgroundTaskProgress>> {
     let trimmed = line.trim();
     if trimmed.is_empty() {
+        return Ok(None);
+    }
+    if trimmed.contains("loadavg=") {
         return Ok(None);
     }
 

@@ -38,11 +38,17 @@ pub use render::{
 pub(crate) use storage_paths::session_journal_path_from_snapshot;
 #[cfg(test)]
 pub(crate) use storage_paths::session_path_in_dir;
+pub use storage_paths::{
+    delete_session_artifacts, session_exists, session_journal_path, session_path,
+};
 use storage_paths::{estimate_json_bytes, persist_vector_mode_label};
-pub use storage_paths::{session_exists, session_journal_path, session_path};
 
 fn stored_messages_to_messages(messages: &[StoredMessage]) -> Vec<Message> {
     messages.iter().map(StoredMessage::to_message).collect()
+}
+
+pub fn resolve_session_reference_lossy(reference: &str) -> String {
+    find_session_by_name_or_id(reference).unwrap_or_else(|_| reference.to_string())
 }
 
 fn is_internal_system_reminder_message(message: &StoredMessage) -> bool {
@@ -63,6 +69,8 @@ fn is_visible_conversation_message(message: &StoredMessage) -> bool {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Session {
     pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_uuid: Option<String>,
     pub parent_id: Option<String>,
     pub title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -157,6 +165,8 @@ pub struct Session {
 #[derive(Debug, Deserialize)]
 struct SessionStartupStub {
     id: String,
+    #[serde(default)]
+    session_uuid: Option<String>,
     #[serde(default)]
     parent_id: Option<String>,
     #[serde(default)]
@@ -274,6 +284,7 @@ pub fn derive_session_provider_key(provider_name: &str) -> Option<String> {
 impl Session {
     fn session_from_startup_stub(stub: SessionStartupStub) -> Self {
         let mut session = Self::create_with_id(stub.id, stub.parent_id, stub.title);
+        session.session_uuid = stub.session_uuid;
         session.custom_title = stub.custom_title;
         session.created_at = stub.created_at;
         session.updated_at = stub.updated_at;
@@ -307,6 +318,7 @@ impl Session {
 
     fn session_from_remote_startup_snapshot(snapshot: RemoteStartupSessionSnapshot) -> Self {
         let mut session = Self::create_with_id(snapshot.id, snapshot.parent_id, snapshot.title);
+        session.session_uuid = snapshot.session_uuid;
         session.custom_title = snapshot.custom_title;
         session.created_at = snapshot.created_at;
         session.updated_at = snapshot.updated_at;
@@ -444,6 +456,7 @@ impl Session {
 
     fn journal_meta(&self) -> SessionJournalMeta {
         SessionJournalMeta {
+            session_uuid: self.session_uuid.clone(),
             parent_id: self.parent_id.clone(),
             title: self.title.clone(),
             custom_title: self.custom_title.clone(),
@@ -628,6 +641,7 @@ impl Session {
     }
 
     fn apply_journal_meta(&mut self, meta: SessionJournalMeta) {
+        self.session_uuid = meta.session_uuid;
         self.parent_id = meta.parent_id;
         self.title = meta.title;
         self.custom_title = meta.custom_title;
@@ -665,6 +679,7 @@ impl Session {
         let short_name = extract_session_name(&session_id).map(|s| s.to_string());
         let mut session = Self {
             id: session_id,
+            session_uuid: Some(uuid::Uuid::new_v4().to_string()),
             parent_id,
             title,
             custom_title: None,
@@ -711,6 +726,7 @@ impl Session {
         let is_debug = default_is_test_session();
         let mut session = Self {
             id,
+            session_uuid: Some(uuid::Uuid::new_v4().to_string()),
             parent_id,
             title,
             custom_title: None,
@@ -749,6 +765,12 @@ impl Session {
         };
         session.reset_persist_state(false);
         session
+    }
+
+    fn ensure_session_uuid(&mut self) -> &str {
+        self.session_uuid
+            .get_or_insert_with(|| uuid::Uuid::new_v4().to_string())
+            .as_str()
     }
 
     /// Mark this session as a debug/test session
@@ -840,8 +862,13 @@ impl Session {
             self.working_dir = Some(current_dir);
         }
 
-        let context =
-            crate::prompt::build_session_context(self.working_dir.as_deref().map(Path::new));
+        let session_id = self.id.clone();
+        let session_uuid = self.ensure_session_uuid().to_string();
+        let context = crate::prompt::build_session_context_with_identity(
+            Some(&session_id),
+            Some(&session_uuid),
+            self.working_dir.as_deref().map(Path::new),
+        );
         let wrapped = format!("<system-reminder>\n{}\n</system-reminder>", context.trim());
         self.add_message_with_display_role(
             Role::User,
@@ -863,6 +890,15 @@ impl Session {
             return false;
         }
 
+        let session_id = self.id.clone();
+        let session_uuid = self.ensure_session_uuid().to_string();
+        let context = crate::prompt::build_session_context_with_identity(
+            Some(&session_id),
+            Some(&session_uuid),
+            self.working_dir.as_deref().map(Path::new),
+        );
+        let wrapped = format!("<system-reminder>\n{}\n</system-reminder>", context.trim());
+
         let Some(message) = self.messages.iter_mut().find(|message| {
             message.content.iter().any(|block| match block {
                 ContentBlock::Text { text, .. } => text.starts_with(SESSION_CONTEXT_PREFIX),
@@ -872,9 +908,6 @@ impl Session {
             return false;
         };
 
-        let context =
-            crate::prompt::build_session_context(self.working_dir.as_deref().map(Path::new));
-        let wrapped = format!("<system-reminder>\n{}\n</system-reminder>", context.trim());
         for block in &mut message.content {
             if let ContentBlock::Text { text, .. } = block
                 && text.starts_with(SESSION_CONTEXT_PREFIX)
@@ -1371,6 +1404,8 @@ fn redact_json_value(value: &mut serde_json::Value) {
 #[derive(Debug, Deserialize)]
 struct RemoteStartupSessionSnapshot {
     id: String,
+    #[serde(default)]
+    session_uuid: Option<String>,
     #[serde(default)]
     parent_id: Option<String>,
     #[serde(default)]

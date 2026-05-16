@@ -790,22 +790,23 @@ async fn resolve_stop_target_session(
     if target.is_empty() {
         return Err("target_session is required.".to_string());
     }
+    let target = crate::session::resolve_session_reference_lossy(target);
 
     let members = swarm_members.read().await;
     if members
-        .get(target)
+        .get(&target)
         .is_some_and(|member| member.swarm_id.as_deref() == Some(swarm_id))
     {
-        return Ok(target.to_string());
+        return Ok(target);
     }
 
     let mut matches = members
         .iter()
         .filter(|(_, member)| member.swarm_id.as_deref() == Some(swarm_id))
         .filter(|(session_id, member)| {
-            member.friendly_name.as_deref() == Some(target)
-                || session_id.starts_with(target)
-                || session_id.ends_with(target)
+            member.friendly_name.as_deref() == Some(target.as_str())
+                || session_id.starts_with(&target)
+                || session_id.ends_with(&target)
         })
         .map(|(session_id, member)| {
             (

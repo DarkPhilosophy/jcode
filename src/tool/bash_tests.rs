@@ -278,6 +278,18 @@ fn test_parse_heuristic_progress_handles_ratio_output() {
 }
 
 #[test]
+fn test_parse_heuristic_progress_ignores_loadavg_running_threads_ratio() {
+    let progress =
+        parse_heuristic_progress("START loadavg=2.41 2.53 2.76 3/1988 4173008 cpu=25.7% workers=3")
+            .expect("heuristic parser should not fail");
+
+    assert!(
+        progress.is_none(),
+        "loadavg running/thread counts are not task progress"
+    );
+}
+
+#[test]
 fn test_parse_heuristic_progress_handles_percent_output() {
     let progress = parse_heuristic_progress("download progress 42% complete")
         .expect("heuristic parser should not fail")

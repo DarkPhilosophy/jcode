@@ -236,6 +236,69 @@ fn auth_profile_env_application_flushes_stale_openrouter_catalog_state() {
 }
 
 #[test]
+fn mimo_profile_applies_api_key_auth_and_static_catalog_metadata() {
+    let _lock = crate::storage::lock_test_env();
+    let _guard = EnvGuard::save(&[
+        "JCODE_OPENROUTER_API_BASE",
+        "JCODE_OPENROUTER_API_KEY_NAME",
+        "JCODE_OPENROUTER_ENV_FILE",
+        "JCODE_OPENROUTER_CACHE_NAMESPACE",
+        "JCODE_OPENROUTER_PROVIDER_FEATURES",
+        "JCODE_OPENROUTER_ALLOW_NO_AUTH",
+        "JCODE_OPENROUTER_MODEL_CATALOG",
+        "JCODE_OPENROUTER_MODEL",
+        "JCODE_OPENROUTER_STATIC_MODELS",
+        "JCODE_OPENROUTER_AUTH_HEADER",
+        "JCODE_OPENROUTER_AUTH_HEADER_NAME",
+        "JCODE_OPENROUTER_DYNAMIC_BEARER_PROVIDER",
+        "JCODE_OPENROUTER_PROVIDER",
+        "JCODE_OPENROUTER_NO_FALLBACK",
+        "JCODE_NAMED_PROVIDER_PROFILE",
+        "JCODE_PROVIDER_PROFILE_ACTIVE",
+        "JCODE_PROVIDER_PROFILE_NAME",
+    ]);
+
+    force_apply_openai_compatible_profile_env(Some(MIMO_PROFILE));
+
+    assert_eq!(
+        std::env::var("JCODE_OPENROUTER_API_BASE").as_deref(),
+        Ok("https://api.xiaomimimo.com/v1")
+    );
+    assert_eq!(
+        std::env::var("JCODE_OPENROUTER_AUTH_HEADER").as_deref(),
+        Ok("api-key")
+    );
+    assert_eq!(
+        std::env::var("JCODE_OPENROUTER_AUTH_HEADER_NAME").as_deref(),
+        Ok("api-key")
+    );
+    assert_eq!(
+        std::env::var("JCODE_OPENROUTER_STATIC_MODELS").as_deref(),
+        Ok("mimo-v2.5-pro")
+    );
+    assert_eq!(
+        openai_compatible_profile_context_limit("mimo", "mimo-v2.5-pro"),
+        Some(1_000_000)
+    );
+}
+
+#[test]
+fn disabled_login_providers_are_filtered_from_visible_surfaces() {
+    let _guard = EnvGuard::save(&["JCODE_DISABLED_PROVIDERS"]);
+    crate::env::set_var("JCODE_DISABLED_PROVIDERS", "copilot");
+    crate::config::invalidate_config_cache();
+
+    assert!(login_provider_disabled(COPILOT_LOGIN_PROVIDER));
+    assert!(
+        !filter_disabled_login_providers(login_providers().iter().copied())
+            .iter()
+            .any(|provider| provider.id == "copilot")
+    );
+
+    crate::config::invalidate_config_cache();
+}
+
+#[test]
 fn matrix_login_provider_ids_and_aliases_are_unique() {
     let mut seen = std::collections::HashSet::new();
     for provider in login_providers() {

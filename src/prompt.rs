@@ -69,6 +69,8 @@ pub struct ContextInfo {
     pub memory_chars: usize,
     /// Prompt overlay section size (chars)
     pub prompt_overlay_chars: usize,
+    /// Configured AGENTS.md / inline instruction size (chars)
+    pub configured_agents_chars: usize,
 
     // === Dynamic (Conversation) ===
     /// Tool definitions sent to API (chars)
@@ -145,6 +147,9 @@ impl ContextInfo {
         }
         if self.prompt_overlay_chars > 0 {
             parts.push(("overlay", self.prompt_overlay_chars, "🧩"));
+        }
+        if self.configured_agents_chars > 0 {
+            parts.push(("cfg-agents", self.configured_agents_chars, "📋"));
         }
         parts
     }
@@ -224,6 +229,7 @@ pub fn build_system_prompt_full(
     info.project_agents_md_chars = md_info.project_agents_md_chars;
     info.has_global_agents_md = md_info.has_global_agents_md;
     info.global_agents_md_chars = md_info.global_agents_md_chars;
+    info.configured_agents_chars = md_info.configured_agents_chars;
 
     // Add optional prompt overlays from ~/.jcode/ and ./.jcode/
     let (overlay_content, overlay_chars) = load_prompt_overlay_files_from_dir(working_dir);
@@ -298,6 +304,7 @@ pub fn build_system_prompt_split(
     info.project_agents_md_chars = md_info.project_agents_md_chars;
     info.has_global_agents_md = md_info.has_global_agents_md;
     info.global_agents_md_chars = md_info.global_agents_md_chars;
+    info.configured_agents_chars = md_info.configured_agents_chars;
 
     // Add optional prompt overlays from ~/.jcode/ and ./.jcode/
     let (overlay_content, overlay_chars) = load_prompt_overlay_files_from_dir(working_dir);
@@ -362,7 +369,34 @@ fn build_selfdev_prompt() -> String {
 
 /// Build immutable session context captured once per session.
 pub fn build_session_context(working_dir: Option<&Path>) -> String {
+    build_session_context_with_identity(None, None, working_dir)
+}
+
+/// Build immutable session context captured once per session, with real jcode identity.
+pub fn build_session_context_with_identity(
+    session_id: Option<&str>,
+    session_uuid: Option<&str>,
+    working_dir: Option<&Path>,
+) -> String {
     let mut lines = vec!["# Session Context".to_string()];
+
+    if crate::config::config().agents.include_session_identity {
+        if let Some(id) = session_id.filter(|id| !id.trim().is_empty()) {
+            lines.push(format!("Jcode session id: {}", id.trim()));
+        }
+        if let Some(uuid) = session_uuid.filter(|uuid| !uuid.trim().is_empty()) {
+            let uuid = uuid.trim();
+            lines.push(format!("Jcode session UUID: {}", uuid));
+            lines.push(format!(
+                "First visible session identity line: Session UUID: {}",
+                uuid
+            ));
+        }
+        lines.push(
+            "Session identity rule: use the Jcode session id/UUID above; never invent a session UUID."
+                .to_string(),
+        );
+    }
 
     let now_utc = chrono::Utc::now();
     lines.push(format!("Date: {}", now_utc.format("%Y-%m-%d")));
@@ -592,11 +626,44 @@ pub fn load_agents_md_files_from_dir(working_dir: Option<&Path>) -> (Option<Stri
         contents.push(content);
     }
 
+    for configured_path in &crate::config::config().agents.agents_md_paths {
+        let path = expand_configured_path(configured_path);
+        if let Some((content, size)) = load_file(
+            &path,
+            &format!("Configured Instructions ({})", configured_path),
+        ) {
+            info.configured_agents_chars += size;
+            contents.push(content);
+        }
+    }
+
+    if let Some(inline) = crate::config::config()
+        .agents
+        .inline_instructions
+        .as_deref()
+    {
+        let inline = inline.trim();
+        if !inline.is_empty() {
+            info.configured_agents_chars += inline.len();
+            contents.push(format!("# Configured Inline Instructions\n\n{}", inline));
+        }
+    }
+
     if contents.is_empty() {
         (None, info)
     } else {
         (Some(contents.join("\n\n")), info)
     }
+}
+
+fn expand_configured_path(path: &str) -> PathBuf {
+    if path == "~" {
+        return crate::storage::user_home_path("").unwrap_or_else(|_| PathBuf::from(path));
+    }
+    if let Some(rest) = path.strip_prefix("~/") {
+        return crate::storage::user_home_path(rest).unwrap_or_else(|_| PathBuf::from(path));
+    }
+    PathBuf::from(path)
 }
 
 /// Load optional prompt overlay markdown from ~/.jcode/ and ./.jcode/

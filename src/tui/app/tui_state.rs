@@ -502,6 +502,10 @@ impl crate::tui::TuiState for App {
         }
     }
 
+    fn current_session_uuid(&self) -> Option<String> {
+        self.session.session_uuid.clone()
+    }
+
     fn session_display_name(&self) -> Option<String> {
         if self.is_remote {
             self.remote_session_id

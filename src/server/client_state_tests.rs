@@ -1,8 +1,9 @@
 use super::handle_get_history;
+use super::model_catalog_needs_attach_refresh;
 use super::session_activity_snapshot;
 use crate::agent::Agent;
 use crate::message::{Message, ToolDefinition};
-use crate::provider::{EventStream, Provider};
+use crate::provider::{EventStream, ModelRoute, Provider};
 use crate::server::ClientConnectionInfo;
 use crate::tool::Registry;
 use anyhow::Result;
@@ -41,6 +42,41 @@ impl Provider for MockProvider {
     fn model(&self) -> String {
         "mock-model".to_string()
     }
+}
+
+fn route(model: &str, provider: &str, api_method: &str, detail: &str) -> ModelRoute {
+    ModelRoute {
+        model: model.to_string(),
+        provider: provider.to_string(),
+        api_method: api_method.to_string(),
+        available: true,
+        detail: detail.to_string(),
+        cheapness: None,
+    }
+}
+
+#[test]
+fn model_catalog_attach_refresh_detects_incomplete_routes() {
+    let models = vec!["gpt-5.5".to_string()];
+
+    assert!(model_catalog_needs_attach_refresh(&models, &[]));
+    assert!(model_catalog_needs_attach_refresh(
+        &models,
+        &[route("claude-opus-4-6", "unknown", "unknown", "")]
+    ));
+    assert!(model_catalog_needs_attach_refresh(
+        &models,
+        &[route(
+            "gpt-5.5",
+            "OpenAI",
+            "oauth",
+            "availability snapshot is stale"
+        )]
+    ));
+    assert!(!model_catalog_needs_attach_refresh(
+        &models,
+        &[route("gpt-5.5", "OpenAI", "oauth", "")]
+    ));
 }
 
 #[tokio::test]

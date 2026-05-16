@@ -159,6 +159,10 @@ pub trait TuiState {
     fn diff_mode(&self) -> crate::config::DiffDisplayMode;
     /// Current session ID (if available)
     fn current_session_id(&self) -> Option<String>;
+    /// Stable v4 UUID for the current session (if available)
+    fn current_session_uuid(&self) -> Option<String> {
+        None
+    }
     /// Session display name (memorable short name like "fox" or "oak")
     fn session_display_name(&self) -> Option<String>;
     /// Server display name (modifier like "running" or "blazing") - only set in remote mode

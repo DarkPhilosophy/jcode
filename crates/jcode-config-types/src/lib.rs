@@ -352,7 +352,7 @@ pub struct AuthConfig {
 }
 
 /// Agent-specific model defaults.
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AgentsConfig {
     /// Optional default model override for spawned swarm/subagent sessions.
@@ -363,6 +363,26 @@ pub struct AgentsConfig {
     pub memory_model: Option<String>,
     /// Whether memory should use the sidecar for relevance/extraction.
     pub memory_sidecar_enabled: bool,
+    /// Additional AGENTS.md-compatible instruction files appended to the prompt.
+    pub agents_md_paths: Vec<String>,
+    /// Optional inline instruction block appended after AGENTS.md files.
+    pub inline_instructions: Option<String>,
+    /// Include real jcode session identity in the immutable session context.
+    pub include_session_identity: bool,
+}
+
+impl Default for AgentsConfig {
+    fn default() -> Self {
+        Self {
+            swarm_model: None,
+            swarm_spawn_mode: SwarmSpawnMode::default(),
+            memory_model: None,
+            memory_sidecar_enabled: false,
+            agents_md_paths: Vec::new(),
+            inline_instructions: None,
+            include_session_identity: true,
+        }
+    }
 }
 
 /// How swarm-created agents should be spawned.
@@ -475,7 +495,7 @@ impl Default for KeybindingsConfig {
             workspace_down: "alt+j".to_string(),
             workspace_up: "alt+k".to_string(),
             workspace_right: "alt+l".to_string(),
-            session_picker_enter: SessionPickerResumeAction::NewTerminal,
+            session_picker_enter: SessionPickerResumeAction::CurrentTerminal,
         }
     }
 }
@@ -675,6 +695,8 @@ pub struct ProviderConfig {
     pub default_model: Option<String>,
     /// Default provider to use (claude|openai|copilot|openrouter)
     pub default_provider: Option<String>,
+    /// Providers excluded from auto-selection, fallback, and model routing.
+    pub disabled_providers: Vec<String>,
     /// Reasoning effort for OpenAI Responses API (none|low|medium|high|xhigh)
     pub openai_reasoning_effort: Option<String>,
     /// OpenAI transport mode (auto|websocket|https)
@@ -700,6 +722,7 @@ impl Default for ProviderConfig {
         Self {
             default_model: None,
             default_provider: None,
+            disabled_providers: Vec::new(),
             openai_reasoning_effort: Some("low".to_string()),
             openai_transport: None,
             openai_service_tier: Some("priority".to_string()),

@@ -4,7 +4,7 @@ use crate::agent::Agent;
 use crate::bus::Bus;
 use crate::message::{ContentBlock, Role};
 use crate::protocol::{HistoryMessage, ServerEvent, SessionActivitySnapshot, encode_event};
-use crate::provider::Provider;
+use crate::provider::{ModelRoute, Provider};
 use crate::session::{Session, SessionStatus};
 use crate::transport::WriteHalf;
 use anyhow::Result;
@@ -476,12 +476,16 @@ pub(super) async fn send_history(
             (Vec::new(), 0)
         };
 
-        // Model-route expansion can be relatively expensive (provider/account routing,
-        // endpoint cache reads, etc.). The TUI already supports later
-        // AvailableModelsUpdated events, so keep the initial History payload fast and
-        // let the background refresh populate detailed routes asynchronously.
-        let available_model_routes = Vec::new();
-        let model_routes_ms = 0;
+        let (available_model_routes, model_routes_ms) = if include_model_catalog {
+            let model_routes_start = Instant::now();
+            let available_model_routes = agent_guard.model_routes();
+            (
+                available_model_routes,
+                model_routes_start.elapsed().as_millis(),
+            )
+        } else {
+            (Vec::new(), 0)
+        };
 
         let skills_start = Instant::now();
         let skills = agent_guard.available_skill_names();
@@ -677,17 +681,29 @@ async fn write_event(writer: &Arc<Mutex<WriteHalf>>, event: &ServerEvent) -> Res
     Ok(())
 }
 
+fn model_catalog_needs_attach_refresh(models: &[String], routes: &[ModelRoute]) -> bool {
+    models.is_empty()
+        || routes.is_empty()
+        || routes.iter().any(|route| {
+            route.provider.eq_ignore_ascii_case("unknown")
+                || route.api_method.eq_ignore_ascii_case("unknown")
+                || route.detail.contains("availability snapshot is stale")
+                || route.detail.contains("no availability snapshot yet")
+        })
+}
+
 pub(super) fn spawn_model_prefetch_update(provider: Arc<dyn Provider>, agent: Arc<Mutex<Agent>>) {
     tokio::spawn(async move {
-        let (provider_name, initial_models) = {
+        let (provider_name, initial_models, initial_routes) = {
             let agent_guard = agent.lock().await;
             (
                 agent_guard.provider_name(),
                 agent_guard.available_models_display(),
+                agent_guard.model_routes(),
             )
         };
 
-        if !initial_models.is_empty() {
+        if !model_catalog_needs_attach_refresh(&initial_models, &initial_routes) {
             return;
         }
 
@@ -699,9 +715,8 @@ pub(super) fn spawn_model_prefetch_update(provider: Arc<dyn Provider>, agent: Ar
             return;
         }
 
-        if provider.prefetch_models().await.is_err() {
-            return;
-        }
+        provider.on_auth_changed();
+        let _ = provider.prefetch_models().await;
 
         let refreshed = {
             let agent_guard = agent.lock().await;
@@ -711,11 +726,10 @@ pub(super) fn spawn_model_prefetch_update(provider: Arc<dyn Provider>, agent: Ar
             )
         };
 
-        if refreshed.0 == initial_models && refreshed.1.is_empty() {
+        if refreshed.0 == initial_models && refreshed.1 == initial_routes {
             return;
         }
 
-        let _ = refreshed;
         Bus::global().publish_models_updated();
     });
 }

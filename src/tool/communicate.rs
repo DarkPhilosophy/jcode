@@ -398,7 +398,8 @@ fn latest_assistant_report(messages: &[HistoryMessage]) -> Option<String> {
 }
 
 fn resolve_optional_target_session(target: Option<String>, current_session: &str) -> String {
-    resolve_optional_comm_target_session(target, current_session)
+    let resolved = resolve_optional_comm_target_session(target, current_session);
+    crate::session::resolve_session_reference_lossy(&resolved)
 }
 
 fn format_awaited_members_with_reports(

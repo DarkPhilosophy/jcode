@@ -145,6 +145,47 @@ pub fn runtime_provider_display_name(provider_name: &str) -> String {
     }
 }
 
+pub fn login_provider_disabled(provider: LoginProviderDescriptor) -> bool {
+    let Some(key) = login_provider_disable_key(provider) else {
+        return false;
+    };
+
+    crate::config::config()
+        .disabled_provider_entries()
+        .any(|raw| {
+            let value = raw.trim();
+            value.eq_ignore_ascii_case(key)
+                || (key == "copilot" && value.eq_ignore_ascii_case("github copilot"))
+        })
+}
+
+pub fn filter_disabled_login_providers(
+    providers: impl IntoIterator<Item = LoginProviderDescriptor>,
+) -> Vec<LoginProviderDescriptor> {
+    providers
+        .into_iter()
+        .filter(|provider| !login_provider_disabled(*provider))
+        .collect()
+}
+
+fn login_provider_disable_key(provider: LoginProviderDescriptor) -> Option<&'static str> {
+    match provider.target {
+        LoginProviderTarget::Claude => Some("claude"),
+        LoginProviderTarget::OpenAi | LoginProviderTarget::OpenAiApiKey => Some("openai"),
+        LoginProviderTarget::OpenRouter => Some("openrouter"),
+        LoginProviderTarget::Bedrock => Some("bedrock"),
+        LoginProviderTarget::OpenAiCompatible(profile) => Some(profile.id),
+        LoginProviderTarget::Cursor => Some("cursor"),
+        LoginProviderTarget::Copilot => Some("copilot"),
+        LoginProviderTarget::Gemini => Some("gemini"),
+        LoginProviderTarget::Antigravity => Some("antigravity"),
+        LoginProviderTarget::AutoImport
+        | LoginProviderTarget::Jcode
+        | LoginProviderTarget::Azure
+        | LoginProviderTarget::Google => None,
+    }
+}
+
 pub fn openai_compatible_profile_by_id(id: &str) -> Option<OpenAiCompatibleProfile> {
     let normalized = id.trim().to_ascii_lowercase();
     openai_compatible_profiles()
@@ -356,6 +397,9 @@ pub fn openai_compatible_profile_static_models(profile: OpenAiCompatibleProfile)
             push("kimi-k2.5");
             push("MiniMax-M2.5");
         }
+        "mimo" => {
+            push("mimo-v2.5-pro");
+        }
         _ => {}
     }
 
@@ -396,6 +440,7 @@ pub fn openai_compatible_profile_context_limit(profile_id: &str, model: &str) ->
         // direct profile runs through the OpenRouter/OpenAI-compatible provider
         // implementation, whose live catalog can be unavailable during startup.
         "deepseek" if model.starts_with("deepseek-v4-") => Some(1_000_000),
+        "mimo" if model == "mimo-v2.5-pro" => Some(1_000_000),
         _ => None,
     }
 }
@@ -446,6 +491,12 @@ fn apply_openai_compatible_profile_env_impl(
         crate::env::set_var("JCODE_OPENROUTER_API_KEY_NAME", &resolved.api_key_env);
         crate::env::set_var("JCODE_OPENROUTER_ENV_FILE", &resolved.env_file);
         crate::env::set_var("JCODE_OPENROUTER_CACHE_NAMESPACE", &resolved.id);
+        if let OpenAiCompatibleAuthHeader::ApiKey(header_name) =
+            openai_compatible_profile_auth_header(&resolved.id)
+        {
+            crate::env::set_var("JCODE_OPENROUTER_AUTH_HEADER", "api-key");
+            crate::env::set_var("JCODE_OPENROUTER_AUTH_HEADER_NAME", header_name);
+        }
         crate::env::set_var("JCODE_OPENROUTER_PROVIDER_FEATURES", "0");
         let static_models = openai_compatible_profile_static_models(profile);
         if static_models.is_empty() {

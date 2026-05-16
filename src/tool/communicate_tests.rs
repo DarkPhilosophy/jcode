@@ -124,6 +124,27 @@ fn resolve_optional_target_session_defaults_to_current() {
 }
 
 #[test]
+fn resolve_optional_target_session_accepts_session_uuid() -> Result<()> {
+    let _guard = crate::storage::lock_test_env();
+    let temp = tempfile::tempdir()?;
+    crate::env::set_var("JCODE_HOME", temp.path());
+
+    let session_id = "session_commuuid_1770000000000";
+    let session_uuid = "12345678-1234-4000-8000-abcdefabcdef";
+    let mut session = crate::session::Session::create_with_id(session_id.to_string(), None, None);
+    session.session_uuid = Some(session_uuid.to_string());
+    session.save()?;
+
+    assert_eq!(
+        resolve_optional_target_session(Some(session_uuid.to_string()), "session_current"),
+        session_id
+    );
+
+    crate::env::remove_var("JCODE_HOME");
+    Ok(())
+}
+
+#[test]
 fn schema_still_requires_action() {
     let schema = CommunicateTool::new().parameters_schema();
     assert_eq!(schema["required"], json!(["action"]));

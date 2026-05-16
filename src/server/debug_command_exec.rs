@@ -58,11 +58,15 @@ pub(super) async fn resolve_debug_session(
 
     let sessions_guard = sessions.read().await;
     if let Some(id) = target {
-        let agent = sessions_guard
+        let lookup_id = sessions_guard
             .get(&id)
+            .map(|_| id.clone())
+            .unwrap_or_else(|| crate::session::resolve_session_reference_lossy(&id));
+        let agent = sessions_guard
+            .get(&lookup_id)
             .cloned()
             .ok_or_else(|| anyhow::anyhow!("Unknown session_id '{}'", id))?;
-        return Ok((id, agent));
+        return Ok((lookup_id, agent));
     }
 
     if sessions_guard.len() == 1

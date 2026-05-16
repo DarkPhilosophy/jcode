@@ -463,6 +463,8 @@ fn session_matches_resume_title(session: &Session, normalized_query: &str) -> bo
 }
 
 /// Find a session by ID, memorable name, generated title, or custom rename.
+/// A persisted session UUID is also accepted and resolves to the canonical
+/// session ID used by storage and resume commands.
 /// If the input doesn't load as a full session ID, scan recent session snapshots
 /// and return the newest matching short name/title.
 /// Returns the full session ID if found.
@@ -492,6 +494,7 @@ pub fn find_session_by_name_or_id(name_or_id: &str) -> Result<String> {
     let normalized_query = normalize_resume_lookup_text(name_or_id);
     let mut exact_matches: Vec<(String, chrono::DateTime<chrono::Utc>)> = Vec::new();
     let mut title_matches: Vec<(String, chrono::DateTime<chrono::Utc>)> = Vec::new();
+    let mut uuid_matches: Vec<(String, chrono::DateTime<chrono::Utc>)> = Vec::new();
 
     for entry in std::fs::read_dir(&sessions_dir)? {
         let entry = entry?;
@@ -516,17 +519,21 @@ pub fn find_session_by_name_or_id(name_or_id: &str) -> Result<String> {
         let Ok(session) = Session::load_startup_stub(stem).or_else(|_| Session::load(stem)) else {
             continue;
         };
-        if session.short_name.as_deref() == Some(name_or_id) {
+        if session.session_uuid.as_deref() == Some(name_or_id) {
+            uuid_matches.push((stem.to_string(), session.updated_at));
+        } else if session.short_name.as_deref() == Some(name_or_id) {
             exact_matches.push((stem.to_string(), session.updated_at));
         } else if session_matches_resume_title(&session, &normalized_query) {
             title_matches.push((stem.to_string(), session.updated_at));
         }
     }
 
-    let matches = if exact_matches.is_empty() {
-        &mut title_matches
-    } else {
+    let matches = if !uuid_matches.is_empty() {
+        &mut uuid_matches
+    } else if !exact_matches.is_empty() {
         &mut exact_matches
+    } else {
+        &mut title_matches
     };
 
     if matches.is_empty() {
@@ -596,6 +603,30 @@ mod batch_crash_tests {
 
         let resolved = find_session_by_name_or_id(imported_id)?;
         assert_eq!(resolved, imported_id);
+
+        crate::env::remove_var("JCODE_HOME");
+        Ok(())
+    }
+
+    #[test]
+    fn find_session_by_name_or_id_accepts_session_uuid() -> anyhow::Result<()> {
+        let _guard = crate::storage::lock_test_env();
+        let temp = tempfile::tempdir()?;
+        crate::env::set_var("JCODE_HOME", temp.path());
+
+        let session_id = "session_uuidresume_1770000000000";
+        let session_uuid = "12345678-1234-4000-8000-123456789abc";
+        let mut session = Session::create_with_id(
+            session_id.to_string(),
+            None,
+            Some("UUID Resume".to_string()),
+        );
+        session.session_uuid = Some(session_uuid.to_string());
+        session.status = SessionStatus::Closed;
+        session.save()?;
+
+        let resolved = find_session_by_name_or_id(session_uuid)?;
+        assert_eq!(resolved, session_id);
 
         crate::env::remove_var("JCODE_HOME");
         Ok(())

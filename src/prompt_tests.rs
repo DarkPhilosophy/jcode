@@ -68,6 +68,44 @@ fn test_load_agents_md_files_uses_sandboxed_global_files() {
 }
 
 #[test]
+fn test_load_agents_md_files_uses_configured_files_and_inline_instructions() {
+    let _guard = crate::storage::lock_test_env();
+    let prev_home = std::env::var_os("JCODE_HOME");
+    let temp = tempfile::TempDir::new().unwrap();
+    crate::env::set_var("JCODE_HOME", temp.path());
+    crate::config::Config::invalidate_cache();
+
+    let extra = temp.path().join("custom-agents.md");
+    std::fs::write(&extra, "configured AGENTS content").unwrap();
+    let config_path = crate::config::Config::path().expect("config path");
+    std::fs::create_dir_all(config_path.parent().unwrap()).unwrap();
+    std::fs::write(
+        &config_path,
+        format!(
+            "[agents]\nagents_md_paths = [\"{}\"]\ninline_instructions = \"inline AGENTS content\"\n",
+            extra.display()
+        ),
+    )
+    .unwrap();
+    crate::config::Config::invalidate_cache();
+
+    let project_dir = tempfile::TempDir::new().unwrap();
+    let (content, info) = load_agents_md_files_from_dir(Some(project_dir.path()));
+    let content = content.expect("configured instructions content");
+
+    assert!(content.contains("configured AGENTS content"));
+    assert!(content.contains("inline AGENTS content"));
+    assert!(info.configured_agents_chars > 0);
+
+    if let Some(prev_home) = prev_home {
+        crate::env::set_var("JCODE_HOME", prev_home);
+    } else {
+        crate::env::remove_var("JCODE_HOME");
+    }
+    crate::config::Config::invalidate_cache();
+}
+
+#[test]
 fn test_session_context_includes_time_timezone_and_system_info() {
     let context = build_session_context(None);
     assert!(context.contains("# Session Context"));
@@ -76,6 +114,19 @@ fn test_session_context_includes_time_timezone_and_system_info() {
     assert!(context.contains("OS: "));
     assert!(context.contains("Architecture: "));
     assert!(context.contains("Jcode version: "));
+}
+
+#[test]
+fn test_session_context_uses_real_session_identity() {
+    let context = build_session_context_with_identity(
+        Some("session_turkey_1778684042920_9704ac4dc40a7190"),
+        Some("1d43cc23-6d72-4eb7-8e6a-2be9c41ca5d8"),
+        None,
+    );
+
+    assert!(context.contains("Jcode session id: session_turkey_1778684042920_9704ac4dc40a7190"));
+    assert!(context.contains("Jcode session UUID: 1d43cc23-6d72-4eb7-8e6a-2be9c41ca5d8"));
+    assert!(context.contains("never invent a session UUID"));
 }
 
 #[test]
